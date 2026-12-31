@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta http-equiv="content-type" content="text/html; charset=utf-8"/>
+	<title>CS378 MidSem</title>
+	<meta name="generator" content="LibreOffice 7.3.7.2 (Linux)"/>
+	<meta name="created" content="00:00:00"/>
+	<meta name="changedby" content="Bhaskaran Raman"/>
+	<meta name="changed" content="2025-11-06T11:56:38.831409170"/>
+	<meta name="created" content="00:00:00">
+	<style type="text/css">
+		h2.cjk { font-family: "Noto Serif CJK SC" }
+		h2.ctl { font-family: "Lohit Devanagari" }
+		h3.cjk { font-family: "Noto Serif CJK SC" }
+		h3.ctl { font-family: "Lohit Devanagari" }
+	</style>
+</head>
+<body lang="en-IN" dir="ltr"><h2 class="western">CS378 Computer
+Networks Lab EndSem, 06 Nov 2025, 2.15-4.45pm</h2>
+<h3 class="western">Part A - Socket Programming [60 marks]</h3>
+<p>In this exercise, you have to complete the code for a TCP-based
+simple file server/client program.</p>
+<p><b>IMPORTANT:</b> You MUST finish this part and submit latest by
+3.30pm. Submissions for this will NOT be accepted after 3.40pm.</p>
+<p><b>Behaviour specification:</b></p>
+<ol>
+	<li><p>The server waits on a port for incoming client connections,
+	and processes one client after another (serially)</p>
+	<li><p>The server always deals with the same file – path of file
+	given in command-line argument</p>
+	<li><p>The client either gets a file, or puts a file</p>
+	<li><p>During client get, the server returns the contents of the
+	file to the client over the TCP connection</p>
+	<li><p>During client put, the client specifies the contents of the
+	file and the server overwrites the file at its end</p>
+	<li><p>The TCP connection is used only for one request – the
+	server has to be running to handle further requests, but the client
+	program will be rerun for each new request</p>
+</ol>
+<p><b>Protocol specification:</b></p>
+<ol>
+	<li><p>Get request from client: first byte is ‘g’ – that is it</p>
+	<li><p>Get response from server: first byte is ‘s’ (for success)
+	or ‘e’ (for error), next two bytes specify file length (assumed
+	to be max of 65535 bytes), subsequent bytes (for specified length)
+	are the file contents</p>
+	<li><p>Put request from client: first byte is ‘p’, next two
+	bytes specify file length (assumed to be max of 65535 bytes),
+	subsequent bytes (for specified length) are the file contents</p>
+	<li><p>Put response from server: first byte is ‘s’ (for success)
+	or ‘e’ (for error) – that is it</p>
+</ol>
+<p><b>What you have to do:</b></p>
+<ol>
+	<li><p>You are given:</p>
+	<ol type="a">
+		<li><p>The template code for client and server – complete it</p>
+		<li><p>The binaries for my solution code for client and server are
+		also given; ideally your client should work with my server and your
+		server with my client</p>
+		<li><p>A Makefile is also given</p>
+		<li><p>You can refer to the relevant linux man pages and/or Beej’s
+		guide for template code, if you need it beyond what I have already
+		provided</p>
+	</ol>
+	<li><p>The template code already has the get functionality fully
+	implemented – you only have to implement the put functionality,
+	and also a few other socket related function calls</p>
+	<li><p>Make your changes ONLY in files client.c and server.c</p>
+	<li><p><b>For submission:</b> run the given autosubmit.sh script,
+	with your roll number and palantir login password – do this as
+	soon as you start your exercise; the script will automatically
+	submit the relevant files to palantir periodically.</p>
+</ol>
+<h3 class="western">Part B – HTTP, DNS, NAT, ICMP Trace Analysis
+[60 marks]</h3>
+<p><b>IMPORTANT:</b> There is no restriction on when you can work on
+this part, but note thart part-A has to be submitted strictly before
+3.40pm.</p>
+<p><b>Trace description:</b></p>
+<ol>
+	<li><p>There is one client <b>C</b> connected via WiFi to a NAT
+	router <b>R</b>, which has an ethernet uplink</p>
+	<li><p>The NAT router R also implements a HTTP proxy in the form of
+	an nginx server which provides virtual hosting for two different
+	virtual servers estest.cse.iitb.ac.in (called <b>S</b>) and
+	estest1.cse.iitb.ac.in (called <b>S1</b>)</p>
+	<li><p>At C, note that the hostnames for S and S1 both resolve to
+	the IP address of R – I hardcoded this in the file /etc/hosts at C</p>
+	<li><p>There are some HTTP browsing sessions at C, a ping session,
+	and a traceroute</p>
+	<li><p>During this, a wireshark trace is captured at R, on all its
+	interfaces simultaneously</p>
+	<li><p>Based on the given trace file, answer the given questions, on
+	SAFE Beta Desktop</p>
+	<li><p><b>NOTE:</b> Correct answer gets 4 marks, wrong answer gets
+	–<b>1 mark</b>, so do not copy, do not guess</p>
+</ol>
+<p><b>URL for SAFE Beta Desktop for MidSem Exam</b></p>
+<p>Make sure to attempt the SAFE quiz link below EXACTLY ONCE</p>
+<p>Your CS378 EndSem SAFE URL is:
+<a href="https://safev2.cse.iitb.ac.in/api/quiz/qqc/TMWUELRG/">https://safev2.cse.iitb.ac.in/api/quiz/qqc/TMWUELRG/</a></p>
+<p><br/>
+<br/>
+
+</p>
+</body>
+</html>

@@ -1,0 +1,113 @@
+#lang racket
+
+; Terminal: racket lab3-batch-b-evaluator.rkt /path/to/student-submission
+; Required files: q1.scm, q2.scm, q3.scm (each should use #lang sicp)
+
+(require racket/runtime-path)
+
+(define-runtime-path evaluator-directory ".")
+(define student-directory
+  (let ([arguments (current-command-line-arguments)])
+    (if (zero? (vector-length arguments))
+        evaluator-directory
+        (path->complete-path (vector-ref arguments 0)))))
+(define pass-count 0)
+(define fail-count 0)
+
+(define (load-student-module question filename)
+  (define filepath (build-path student-directory filename))
+  (cond
+    [(not (file-exists? filepath))
+     (printf "~a MARK: 0/1 - required file ~a was not found.\n" question filename)
+     #f]
+    [else
+     (with-handlers ([exn:fail?
+                      (lambda (error-value)
+                        (printf "~a MARK: 0/1 - ~a does not compile (~a).\n"
+                                question filename (exn-message error-value))
+                        #f)])
+       (dynamic-require filepath #f)
+       (module->namespace filepath))]))
+
+(define (student-procedure question filename procedure-name student-namespace)
+  (if (not student-namespace)
+      #f
+      (let* ([missing (gensym 'missing-procedure)]
+             [answer (parameterize ([current-namespace student-namespace])
+                       (namespace-variable-value procedure-name #t (lambda () missing)))])
+        (if (procedure? answer)
+            answer
+            (begin
+              (printf "~a MARK: 0/1 - ~a does not define procedure ~a.\n"
+                      question filename procedure-name)
+              #f)))))
+
+(define (student-list student-namespace . elements)
+  (parameterize ([current-namespace student-namespace])
+    (eval `(list ,@elements))))
+
+(define (normalise value)
+  (cond [(mpair? value) (cons (normalise (mcar value)) (normalise (mcdr value)))]
+        [(pair? value) (cons (normalise (car value)) (normalise (cdr value)))]
+        [else value]))
+
+(define (check label actual-thunk expected)
+  (with-handlers ([exn:fail?
+                   (lambda (error-value)
+                     (set! fail-count (add1 fail-count))
+                     (printf "FAIL: ~a | Scheme error: ~a\n" label (exn-message error-value)))])
+    (define actual (normalise (actual-thunk)))
+    (if (equal? actual expected)
+        (begin (set! pass-count (add1 pass-count)) (printf "PASS: ~a\n" label))
+        (begin
+          (set! fail-count (add1 fail-count))
+          (printf "FAIL: ~a | expected ~a, got ~a\n" label expected actual)))))
+
+(define (unavailable-check label procedure-name)
+  (set! fail-count (add1 fail-count))
+  (printf "FAIL: ~a | ~a is unavailable because its source file did not load or define it.\n"
+          label procedure-name))
+
+(define q1-namespace (load-student-module "Q1" "q1.scm"))
+(define q2-namespace (load-student-module "Q2" "q2.scm"))
+(define q3-namespace (load-student-module "Q3" "q3.scm"))
+(define average-hot-temperature
+  (student-procedure "Q1" "q1.scm" 'average-hot-temperature q1-namespace))
+(define count-hot-days
+  (student-procedure "Q2" "q2.scm" 'count-hot-days q2-namespace))
+(define hot-days-reversed
+  (student-procedure "Q3" "q3.scm" 'hot-days-reversed q3-namespace))
+
+(displayln "Q1 - average-hot-temperature")
+(if average-hot-temperature
+    (begin
+      (check "average of hot days" (lambda () (average-hot-temperature (student-list q1-namespace 0 20 30 100 25) 70)) 125)
+      (check "hidden" (lambda () (average-hot-temperature (student-list q1-namespace 5 40) 70)) 104))
+    (begin
+      (unavailable-check "average of hot days" 'average-hot-temperature)
+      (unavailable-check "hidden" 'average-hot-temperature)))
+
+(displayln "Q2 - count-hot-days")
+(if count-hot-days
+    (begin
+      (check "three hot days" (lambda () (count-hot-days (student-list q2-namespace 0 20 30 100 25) 70)) 3)
+      (check "no hot days" (lambda () (count-hot-days (student-list q2-namespace 0 5 10) 70)) 0)
+      (check "hidden" (lambda () (count-hot-days (student-list q2-namespace 100 100) 50)) 2))
+    (begin
+      (unavailable-check "three hot days" 'count-hot-days)
+      (unavailable-check "no hot days" 'count-hot-days)
+      (unavailable-check "hidden" 'count-hot-days)))
+
+(displayln "Q3 - hot-days-reversed")
+(if hot-days-reversed
+    (begin
+      (check "convert, filter, reverse" (lambda () (hot-days-reversed (student-list q3-namespace 0 20 30 100 25) 70)) '(77 212 86))
+      (check "hidden" (lambda () (hot-days-reversed (student-list q3-namespace 5 40) 70)) '(104)))
+    (begin
+      (unavailable-check "convert, filter, reverse" 'hot-days-reversed)
+      (unavailable-check "hidden" 'hot-days-reversed)))
+
+(printf "\nRESULT: ~a passed, ~a failed.\n" pass-count fail-count)
+
+; Manual source checks: Q1 uses map + filter + foldr + length; Q2 uses map + filter + length;
+; Q3 uses map + filter + foldl, with no built-in reverse or hand-written recursive loop.

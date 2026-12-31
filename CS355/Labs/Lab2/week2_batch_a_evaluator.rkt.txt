@@ -1,0 +1,133 @@
+#lang racket
+
+; Terminal: racket lab2-batch-a-evaluator.rkt /path/to/student-submission
+; Required files: q1.scm (curried-avg3), q2.scm (church-xor, church-is-zero?)
+
+(require racket/runtime-path)
+
+(define-runtime-path evaluator-directory ".")
+(define student-directory
+  (let ([arguments (current-command-line-arguments)])
+    (if (zero? (vector-length arguments))
+        evaluator-directory
+        (path->complete-path (vector-ref arguments 0)))))
+
+(define pass-count 0)
+(define fail-count 0)
+
+(define (load-student-module question filename zero-mark)
+  (define filepath (build-path student-directory filename))
+  (cond
+    [(not (file-exists? filepath))
+     (printf "~a MARK: 0/~a - required file ~a was not found.\n"
+             question zero-mark filename)
+     #f]
+    [else
+     (with-handlers ([exn:fail?
+                      (lambda (error-value)
+                        (define message (exn-message error-value))
+                        (if (regexp-match? #rx"version mismatch" message)
+                            (printf "~a EVALUATION ERROR - could not load ~a (~a). No mark assigned.\n"
+                                    question filename message)
+                            (printf "~a MARK: 0/~a - ~a does not compile (~a).\n"
+                                    question zero-mark filename message))
+                        #f)])
+       (dynamic-require filepath #f)
+       (module->namespace filepath))]))
+
+(define (student-procedure question filename procedure-name student-namespace)
+  (if (not student-namespace)
+      #f
+      (let* ([missing-procedure (gensym 'missing-procedure)]
+             [answer (parameterize ([current-namespace student-namespace])
+                       (namespace-variable-value procedure-name #t
+                                                 (lambda () missing-procedure)))])
+        (if (procedure? answer)
+            answer
+            (begin
+              (printf "~a MARK: 0/1 - ~a does not define procedure ~a.\n"
+                      question filename procedure-name)
+              #f)))))
+
+(define (check label actual-thunk expected)
+  (with-handlers ([exn:fail?
+                   (lambda (error-value)
+                     (set! fail-count (add1 fail-count))
+                     (printf "FAIL: ~a | evaluation error: ~a\n"
+                             label (exn-message error-value)))])
+    (define actual (actual-thunk))
+    (if (equal? actual expected)
+        (begin
+          (set! pass-count (add1 pass-count))
+          (printf "PASS: ~a\n" label))
+        (begin
+          (set! fail-count (add1 fail-count))
+          (printf "FAIL: ~a | expected ~a, got ~a\n" label expected actual)))))
+
+(define (unavailable-check label procedure-name)
+  (set! fail-count (add1 fail-count))
+  (printf "FAIL: ~a | ~a is unavailable because its source file did not load or define it.\n"
+          label procedure-name))
+
+; Independent Church values used to observe the student's functions.
+(define ctrue (lambda (t) (lambda (f) t)))
+(define cfalse (lambda (t) (lambda (f) f)))
+(define czero (lambda (f) (lambda (x) x)))
+(define csucc (lambda (n) (lambda (f) (lambda (x) (f ((n f) x))))))
+(define cone (csucc czero))
+(define cthree (csucc (csucc cone)))
+(define (church-boolean->symbol cb) ((cb 'yes) 'no))
+
+(define q1-namespace (load-student-module "Q1" "q1.scm" 1))
+(define q2-namespace (load-student-module "Q2" "q2.scm" 2))
+(define curried-avg3
+  (student-procedure "Q1" "q1.scm" 'curried-avg3 q1-namespace))
+(define church-xor
+  (student-procedure "Q2(a)" "q2.scm" 'church-xor q2-namespace))
+(define church-is-zero?
+  (student-procedure "Q2(b)" "q2.scm" 'church-is-zero? q2-namespace))
+
+(displayln "Q1 - curried-avg3")
+(if curried-avg3
+    (begin
+      (check "3, 6, 9" (lambda () (((curried-avg3 3) 6) 9)) 6)
+      (check "all zeroes" (lambda () (((curried-avg3 0) 0) 0)) 0)
+      (check "10 20 30" (lambda () (((curried-avg3 10) 20) 30)) 20)
+      (check "1 2 3" (lambda () (((curried-avg3 1) 2) 3)) 2)
+      (check "negative values" (lambda () (((curried-avg3 -3) 0) 3)) 0))
+     
+    (begin
+      (unavailable-check "3, 6, 9" 'curried-avg3)
+      (unavailable-check "all zeroes" 'curried-avg3)
+      (unavailable-check "negative values" 'curried-avg3)
+      (unavailable-check "partial application returns a procedure" 'curried-avg3)))
+
+(displayln "Q2(a) - church-xor")
+(if church-xor
+    (begin
+      (check "true XOR false"
+             (lambda () (church-boolean->symbol ((church-xor ctrue) cfalse))) 'yes)
+      (check "false XOR true"
+             (lambda () (church-boolean->symbol ((church-xor cfalse) ctrue))) 'yes)
+      (check "true XOR true"
+             (lambda () (church-boolean->symbol ((church-xor ctrue) ctrue))) 'no)
+      (check "false XOR false"
+             (lambda () (church-boolean->symbol ((church-xor cfalse) cfalse))) 'no))
+    (begin
+      (unavailable-check "true XOR false" 'church-xor)
+      (unavailable-check "false XOR true" 'church-xor)
+      (unavailable-check "true XOR true" 'church-xor)
+      (unavailable-check "false XOR false" 'church-xor)))
+
+(displayln "Q2(b) - church-is-zero?")
+(if church-is-zero?
+    (begin
+      (check "zero" (lambda () (church-boolean->symbol (church-is-zero? czero))) 'yes)
+      (check "one" (lambda () (church-boolean->symbol (church-is-zero? cone))) 'no)
+      (check "three" (lambda () (church-boolean->symbol (church-is-zero? cthree))) 'no))
+    (begin
+      (unavailable-check "zero" 'church-is-zero?)
+      (unavailable-check "one" 'church-is-zero?)
+      (unavailable-check "three" 'church-is-zero?)))
+
+(printf "\nRESULT: ~a passed, ~a failed.\n" pass-count fail-count)

@@ -1,0 +1,149 @@
+#lang racket
+
+; Terminal: racket lab2-batch-b-evaluator.rkt /path/to/student-submission
+; Required files: q1.scm (curried-in-range), q2.scm (church-swap, church-is-even?)
+
+(require racket/runtime-path)
+
+(define-runtime-path evaluator-directory ".")
+(define student-directory
+  (let ([arguments (current-command-line-arguments)])
+    (if (zero? (vector-length arguments))
+        evaluator-directory
+        (path->complete-path (vector-ref arguments 0)))))
+
+(define pass-count 0)
+(define fail-count 0)
+
+(define (load-student-module question filename zero-mark)
+  (define filepath (build-path student-directory filename))
+  (cond
+    [(not (file-exists? filepath))
+     (printf "~a MARK: 0/~a - required file ~a was not found.\n"
+             question zero-mark filename)
+     #f]
+    [else
+     (with-handlers ([exn:fail?
+                      (lambda (error-value)
+                        (define message (exn-message error-value))
+                        (if (regexp-match? #rx"version mismatch" message)
+                            (printf "~a EVALUATION ERROR - could not load ~a (~a). No mark assigned.\n"
+                                    question filename message)
+                            (printf "~a MARK: 0/~a - ~a does not compile (~a).\n"
+                                    question zero-mark filename message))
+                        #f)])
+       (dynamic-require filepath #f)
+       (module->namespace filepath))]))
+
+(define (student-procedure question filename procedure-name student-namespace)
+  (if (not student-namespace)
+      #f
+      (let* ([missing-procedure (gensym 'missing-procedure)]
+             [answer (parameterize ([current-namespace student-namespace])
+                       (namespace-variable-value procedure-name #t
+                                                 (lambda () missing-procedure)))])
+        (if (procedure? answer)
+            answer
+            (begin
+              (printf "~a MARK: 0/1 - ~a does not define procedure ~a.\n"
+                      question filename procedure-name)
+              #f)))))
+
+(define (check label actual-thunk expected)
+  (with-handlers ([exn:fail?
+                   (lambda (error-value)
+                     (set! fail-count (add1 fail-count))
+                     (printf "FAIL: ~a | evaluation error: ~a\n"
+                             label (exn-message error-value)))])
+    (define actual (actual-thunk))
+    (if (equal? actual expected)
+        (begin
+          (set! pass-count (add1 pass-count))
+          (printf "PASS: ~a\n" label))
+        (begin
+          (set! fail-count (add1 fail-count))
+          (printf "FAIL: ~a | expected ~a, got ~a\n" label expected actual)))))
+
+(define (unavailable-check label procedure-name)
+  (set! fail-count (add1 fail-count))
+  (printf "FAIL: ~a | ~a is unavailable because its source file did not load or define it.\n"
+          label procedure-name))
+
+; Independent Church values used to observe the student's functions.
+(define ctrue (lambda (t) (lambda (f) t)))
+(define cfalse (lambda (t) (lambda (f) f)))
+(define czero (lambda (f) (lambda (x) x)))
+(define csucc (lambda (n) (lambda (f) (lambda (x) (f ((n f) x))))))
+(define ccons (lambda (a) (lambda (b) (lambda (sel) ((sel a) b)))))
+(define ccar (lambda (p) (p (lambda (a) (lambda (b) a)))))
+(define ccdr (lambda (p) (p (lambda (a) (lambda (b) b)))))
+(define (church->int n) ((n add1) 0))
+(define cone (csucc czero))
+(define ctwo (csucc cone))
+(define cthree (csucc ctwo))
+(define cfour (csucc cthree))
+(define (church-boolean->symbol cb) ((cb 'yes) 'no))
+(define pair-2-3 ((ccons ctwo) cthree))
+(define pair-0-2 ((ccons czero) ctwo))
+
+(define q1-namespace (load-student-module "Q1" "q1.scm" 1))
+(define q2-namespace (load-student-module "Q2" "q2.scm" 2))
+(define curried-in-range
+  (student-procedure "Q1" "q1.scm" 'curried-in-range q1-namespace))
+(define church-swap
+  (student-procedure "Q2(a)" "q2.scm" 'church-swap q2-namespace))
+(define church-is-even?
+  (student-procedure "Q2(b)" "q2.scm" 'church-is-even? q2-namespace))
+
+(displayln "Q1 - curried-in-range")
+(if curried-in-range
+    (begin
+      (check "inside range" (lambda () (((curried-in-range 1) 10) 5)) #t)
+      (check "outside range" (lambda () (((curried-in-range 1) 10) 15)) #f)
+      (check "single point range" (lambda () (((curried-in-range 5) 5) 5)) #t)
+      (check "lower endpoint is included" (lambda () (((curried-in-range 1) 10) 1)) #t)
+      (check "upper endpoint is included" (lambda () (((curried-in-range 1) 10) 10)) #t)
+      (check "negative range" (lambda () (((curried-in-range -5) 5) 0)) #t))
+ 
+    (begin
+      (unavailable-check "inside range" 'curried-in-range)
+      (unavailable-check "outside range" 'curried-in-range)
+      (unavailable-check "lower endpoint is included" 'curried-in-range)
+      (unavailable-check "upper endpoint is included" 'curried-in-range)
+      (unavailable-check "negative range" 'curried-in-range)
+      (unavailable-check "partial application returns a procedure" 'curried-in-range)))
+
+(displayln "Q2(a) - church-swap")
+(if church-swap
+    (begin
+      (check "swap pair (2, 3): car"
+             (lambda () (church->int (ccar (church-swap pair-2-3)))) 3)
+      (check "swap pair (2, 3): cdr"
+             (lambda () (church->int (ccdr (church-swap pair-2-3)))) 2)
+      (check "swap pair (0, 2): car"
+             (lambda () (church->int (ccar (church-swap pair-0-2)))) 2)
+      (check "swap pair (0, 2): cdr"
+             (lambda () (church->int (ccdr (church-swap pair-0-2)))) 0))
+    (begin
+      (unavailable-check "swap pair (2, 3): car" 'church-swap)
+      (unavailable-check "swap pair (2, 3): cdr" 'church-swap)
+      (unavailable-check "swap pair (0, 2): car" 'church-swap)
+      (unavailable-check "swap pair (0, 2): cdr" 'church-swap)))
+
+(displayln "Q2(b) - church-is-even?")
+(if church-is-even?
+    (begin
+      (check "zero is even" (lambda () (church-boolean->symbol (church-is-even? czero))) 'yes)
+      (check "one is odd" (lambda () (church-boolean->symbol (church-is-even? cone))) 'no)
+      (check "two is even" (lambda () (church-boolean->symbol (church-is-even? ctwo))) 'yes)
+      (check "three is odd" (lambda () (church-boolean->symbol (church-is-even? cthree))) 'no)
+      (check "four is even" (lambda () (church-boolean->symbol (church-is-even? cfour))) 'yes))
+    (begin
+      (unavailable-check "zero is even" 'church-is-even?)
+      (unavailable-check "one is odd" 'church-is-even?)
+      (unavailable-check "two is even" 'church-is-even?)
+      (unavailable-check "three is odd" 'church-is-even?)
+      (unavailable-check "four is even" 'church-is-even?)))
+
+(printf "\nRESULT: ~a passed, ~a failed.\n" pass-count fail-count)
+

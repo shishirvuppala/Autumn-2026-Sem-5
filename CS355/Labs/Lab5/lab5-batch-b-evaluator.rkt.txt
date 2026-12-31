@@ -1,0 +1,146 @@
+#lang racket
+
+(require racket/runtime-path)
+
+(define-runtime-path evaluator-directory ".")
+(define student-directory
+  (let ([arguments (current-command-line-arguments)])
+    (if (zero? (vector-length arguments)) evaluator-directory
+        (path->complete-path (vector-ref arguments 0)))))
+(define pass-count 0)
+(define fail-count 0)
+
+(define product-streams-bridge
+  "(define (product-streams s1 s2)\n  (cons-stream (* (stream-car s1) (stream-car s2))\n               (product-streams (stream-cdr s1) (stream-cdr s2))))\n")
+
+(define (load-with-q2-bridge question filename filepath bridge)
+  (with-handlers ([exn:fail?
+                   (lambda (error-value)
+                     (printf "~a MARK: 0/1 - ~a does not compile (~a).\n"
+                             question filename (exn-message error-value))
+                     #f)])
+    (define answer-source
+      (regexp-replace #px"^#lang[^\n]*(?:\n|$)" (file->string filepath) ""))
+    (define temporary-file (make-temporary-file "lab5-evaluator-~a.rkt"))
+    (call-with-output-file temporary-file
+      (lambda (out)
+        (display "#lang sicp\n" out)
+        (display bridge out)
+        (display answer-source out))
+      #:exists 'truncate)
+    (dynamic-require temporary-file #f)
+    (printf "~a INFO - using a Q2 product-streams bridge to test the standalone Q3 file.\n" question)
+    (module->namespace temporary-file)))
+
+(define (load-student-module question filename [bridge #f] [dependency-name #f])
+  (define filepath (build-path student-directory filename))
+  (cond [(not (file-exists? filepath))
+         (printf "~a MARK: 0/1 - required file ~a was not found.\n" question filename) #f]
+        [else
+         (with-handlers ([exn:fail?
+                          (lambda (error-value)
+                            (if (and bridge dependency-name
+                                     (regexp-match? (regexp (format "~a: unbound identifier" dependency-name))
+                                                    (exn-message error-value)))
+                                (load-with-q2-bridge question filename filepath bridge)
+                                (begin
+                                  (printf "~a MARK: 0/1 - ~a does not compile (~a).\n"
+                                          question filename (exn-message error-value)) #f)))])
+           (dynamic-require filepath #f)
+           (module->namespace filepath))]))
+
+(define (student-procedure question filename procedure-name student-namespace)
+  (if (not student-namespace) #f
+      (let* ([missing (gensym 'missing-procedure)]
+             [answer (parameterize ([current-namespace student-namespace])
+                       (namespace-variable-value procedure-name #t (lambda () missing)))])
+        (if (procedure? answer) answer
+            (begin (printf "~a MARK: 0/1 - ~a does not define procedure ~a.\n"
+                           question filename procedure-name) #f)))))
+
+(define (student-value student-namespace name)
+  (parameterize ([current-namespace student-namespace]) (eval name)))
+
+(define (geometric-stream student-namespace start factor)
+  (parameterize ([current-namespace student-namespace])
+    (eval `(letrec ([next (lambda (n) (cons-stream n (next (* n ,factor))))])
+             (next ,start)))))
+
+(define (normalise value)
+  (cond [(mpair? value) (cons (normalise (mcar value)) (normalise (mcdr value)))]
+        [(pair? value) (cons (normalise (car value)) (normalise (cdr value)))]
+        [else value]))
+
+(define (check label actual-thunk expected)
+  (with-handlers ([exn:fail?
+                   (lambda (error-value)
+                     (set! fail-count (add1 fail-count))
+                     (printf "FAIL: ~a | Scheme error: ~a\n" label (exn-message error-value)))])
+    (define actual (normalise (actual-thunk)))
+    (if (equal? actual expected)
+        (begin (set! pass-count (add1 pass-count)) (printf "PASS: ~a\n" label))
+        (begin (set! fail-count (add1 fail-count))
+               (printf "FAIL: ~a | expected ~a, got ~a\n" label expected actual)))))
+
+(define (unavailable-check label procedure-name)
+  (set! fail-count (add1 fail-count))
+  (printf "FAIL: ~a | ~a is unavailable because its source file did not load or define it.\n"
+          label procedure-name))
+
+(define q1-namespace (load-student-module "Q1" "q1.scm"))
+(define q2-namespace (load-student-module "Q2" "q2.scm"))
+(define q3-namespace (load-student-module "Q3" "q3.scm" product-streams-bridge "product-streams"))
+(define powers-of (student-procedure "Q1" "q1.scm" 'powers-of q1-namespace))
+(define first-n-powers-above (student-procedure "Q1" "q1.scm" 'first-n-powers-above q1-namespace))
+(define product-streams (student-procedure "Q2" "q2.scm" 'product-streams q2-namespace))
+(define average-of-products (student-procedure "Q2" "q2.scm" 'average-of-products q2-namespace))
+(define partial-products (student-procedure "Q3" "q3.scm" 'partial-products q3-namespace))
+
+(displayln "Q1 - powers-of and first-n-powers-above")
+(if (and powers-of first-n-powers-above)
+    (begin
+      (check "first four powers of 3"
+             (lambda () ((student-value q1-namespace 'take) (powers-of 3) 4)) '(3 9 27 81))
+      (check "first five powers strictly above 10"
+             (lambda () (first-n-powers-above 2 10 5)) '(16 32 64 128 256))
+      (check "strict bound" (lambda () (first-n-powers-above 3 9 3)) '(27 81 243)))
+    (begin
+      (unavailable-check "first four powers of 3" 'powers-of)
+      (unavailable-check "first five powers strictly above 10" 'first-n-powers-above)
+      (unavailable-check "strict bound" 'first-n-powers-above)))
+
+(displayln "Q2 - product-streams and average-of-products")
+(if (and product-streams average-of-products)
+    (begin
+      (check "pairwise products"
+             (lambda () ((student-value q2-namespace 'take)
+                         (product-streams (geometric-stream q2-namespace 2 2)
+                                          (geometric-stream q2-namespace 3 3)) 4))
+             '(6 36 216 1296))
+      (check "average of first four products"
+             (lambda () (average-of-products (geometric-stream q2-namespace 2 2)
+                                             (geometric-stream q2-namespace 3 3) 4)) 777/2)
+      (check "one element average"
+             (lambda () (average-of-products (geometric-stream q2-namespace 5 5)
+                                             (geometric-stream q2-namespace 2 2) 1)) 10))
+    (begin
+      (unavailable-check "pairwise products" 'product-streams)
+      (unavailable-check "average of first four products" 'average-of-products)
+      (unavailable-check "one element average" 'average-of-products)))
+
+(displayln "Q3 - partial-products")
+(if partial-products
+    (begin
+      (check "running products of powers of 2"
+             (lambda () ((student-value q3-namespace 'take)
+                         (partial-products (geometric-stream q3-namespace 2 2)) 5))
+             '(2 8 64 1024 32768))
+      (check "constant stream"
+             (lambda () ((student-value q3-namespace 'take)
+                         (partial-products (geometric-stream q3-namespace 3 1)) 4))
+             '(3 9 27 81)))
+    (begin
+      (unavailable-check "running products of powers of 2" 'partial-products)
+      (unavailable-check "constant stream" 'partial-products)))
+
+(printf "\nRESULT: ~a passed, ~a failed.\n" pass-count fail-count)

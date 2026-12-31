@@ -1,0 +1,81 @@
+#lang racket
+
+; CS355 Lab 1 - Batch B evaluator (TA use only)
+; Keep this file in the same folder as q1.scm, q2.scm, and q3.scm, then Run.
+; The student files should use #lang sicp. They do not need provide statements.
+
+(require racket/runtime-path)
+
+(define-runtime-path evaluator-directory ".")
+(define pass-count 0)
+(define fail-count 0)
+
+(define (student-procedure question filename procedure-name)
+  (define filepath (build-path evaluator-directory filename))
+  (cond
+    [(not (file-exists? filepath))
+     (printf "~a MARK: 0/1 - required file ~a was not found.\n" question filename)
+     #f]
+    [else
+     (with-handlers ([exn:fail?
+                      (lambda (error-value)
+                        (printf "~a MARK: 0/1 - could not load ~a (~a).\n"
+                                question filename (exn-message error-value))
+                        #f)])
+       (dynamic-require filepath #f)
+       (define student-namespace (module->namespace filepath))
+       (define answer
+         (parameterize ([current-namespace student-namespace])
+           (eval procedure-name)))
+       (if (procedure? answer)
+           answer
+           (begin
+             (printf "~a MARK: 0/1 - ~a does not define procedure ~a.\n"
+                     question filename procedure-name)
+             #f)))]))
+
+(define (check label actual-thunk expected)
+  (with-handlers ([exn:fail?
+                   (lambda (error-value)
+                     (set! fail-count (add1 fail-count))
+                     (printf "FAIL: ~a | evaluation error: ~a\n"
+                             label (exn-message error-value)))])
+    (define actual (actual-thunk))
+    (if (equal? actual expected)
+        (begin
+          (set! pass-count (add1 pass-count))
+          (printf "PASS: ~a\n" label))
+        (begin
+          (set! fail-count (add1 fail-count))
+          (printf "FAIL: ~a | expected ~a, got ~a\n" label expected actual)))))
+
+(define median-of-three (student-procedure "Q1" "q1.scm" 'median-of-three))
+(define reverse-number (student-procedure "Q2" "q2.scm" 'reverse-number))
+(define repeated-apply (student-procedure "Q3" "q3.scm" 'repeated-apply))
+
+; Q1 - median-of-three: all orderings are not necessary; ties and negatives are.
+(displayln "Q1 - median-of-three")
+(when median-of-three
+  (check "ascending inputs" (lambda () (median-of-three 1 2 3)) 2)
+  (check "first input largest" (lambda () (median-of-three 5 2 3)) 3)
+  (check "all equal" (lambda () (median-of-three 4 4 4)) 4)
+  (check "negative inputs" (lambda () (median-of-three -1 -2 -3)) -2))
+
+; Q2 - reverse-number: zero and trailing zeroes are key edge cases.
+(displayln "Q2 - reverse-number")
+(when reverse-number
+  (check "ordinary number" (lambda () (reverse-number 123)) 321)
+  (check "one digit" (lambda () (reverse-number 7)) 7)
+  (check "trailing zeroes disappear" (lambda () (reverse-number 120)) 21))
+
+; Q3 - repeated-apply: function is generic and n = 0 is the identity case.
+(displayln "Q3 - repeated-apply")
+(when repeated-apply
+  (check "increment five times"
+         (lambda () (repeated-apply (lambda (y) (+ y 1)) 5 0)) 5)
+  (check "zero applications"
+         (lambda () (repeated-apply (lambda (y) (* y 2)) 0 7)) 7)
+  (check "double three times"
+         (lambda () (repeated-apply (lambda (y) (* y 2)) 3 1)) 8))
+
+(printf "\nRESULT: ~a passed, ~a failed.\n" pass-count fail-count)

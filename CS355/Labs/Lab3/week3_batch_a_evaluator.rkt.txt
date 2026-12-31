@@ -1,0 +1,117 @@
+#lang racket
+
+; Terminal: racket lab3-batch-a-evaluator.rkt /path/to/student-submission
+; Required files: q1.scm, q2.scm, q3.scm (each should use #lang sicp)
+
+(require racket/runtime-path)
+
+(define-runtime-path evaluator-directory ".")
+(define student-directory
+  (let ([arguments (current-command-line-arguments)])
+    (if (zero? (vector-length arguments))
+        evaluator-directory
+        (path->complete-path (vector-ref arguments 0)))))
+(define pass-count 0)
+(define fail-count 0)
+
+(define (load-student-module question filename)
+  (define filepath (build-path student-directory filename))
+  (cond
+    [(not (file-exists? filepath))
+     (printf "~a MARK: 0/1 - required file ~a was not found.\n" question filename)
+     #f]
+    [else
+     (with-handlers ([exn:fail?
+                      (lambda (error-value)
+                        (printf "~a MARK: 0/1 - ~a does not compile (~a).\n"
+                                question filename (exn-message error-value))
+                        #f)])
+       (dynamic-require filepath #f)
+       (module->namespace filepath))]))
+
+(define (student-procedure question filename procedure-name student-namespace)
+  (if (not student-namespace)
+      #f
+      (let* ([missing (gensym 'missing-procedure)]
+             [answer (parameterize ([current-namespace student-namespace])
+                       (namespace-variable-value procedure-name #t (lambda () missing)))])
+        (if (procedure? answer)
+            answer
+            (begin
+              (printf "~a MARK: 0/1 - ~a does not define procedure ~a.\n"
+                      question filename procedure-name)
+              #f)))))
+
+(define (student-list student-namespace . elements)
+  (parameterize ([current-namespace student-namespace])
+    (eval `(list ,@elements))))
+
+(define (normalise value)
+  (cond [(mpair? value) (cons (normalise (mcar value)) (normalise (mcdr value)))]
+        [(pair? value) (cons (normalise (car value)) (normalise (cdr value)))]
+        [else value]))
+
+(define (check label actual-thunk expected)
+  (with-handlers ([exn:fail?
+                   (lambda (error-value)
+                     (set! fail-count (add1 fail-count))
+                     (printf "FAIL: ~a | Scheme error: ~a\n" label (exn-message error-value)))])
+    (define actual (normalise (actual-thunk)))
+    (if (equal? actual expected)
+        (begin (set! pass-count (add1 pass-count)) (printf "PASS: ~a\n" label))
+        (begin
+          (set! fail-count (add1 fail-count))
+          (printf "FAIL: ~a | expected ~a, got ~a\n" label expected actual)))))
+
+(define (unavailable-check label procedure-name)
+  (set! fail-count (add1 fail-count))
+  (printf "FAIL: ~a | ~a is unavailable because its source file did not load or define it.\n"
+          label procedure-name))
+
+(define q1-namespace (load-student-module "Q1" "q1.scm"))
+(define q2-namespace (load-student-module "Q2" "q2.scm"))
+(define q3-namespace (load-student-module "Q3" "q3.scm"))
+(define count-after-curve
+  (student-procedure "Q1" "q1.scm" 'count-after-curve q1-namespace))
+(define average-passing-score
+  (student-procedure "Q2" "q2.scm" 'average-passing-score q2-namespace))
+(define doubled-above-cutoff-reversed
+  (student-procedure "Q3" "q3.scm" 'doubled-above-cutoff-reversed q3-namespace))
+
+(displayln "Q1 - count-after-curve")
+(if count-after-curve
+    (begin
+      (check "curved passing scores" (lambda () (count-after-curve (student-list q1-namespace 30 45 60 75) 10 50)) 3)
+      (check "no scores pass" (lambda () (count-after-curve (student-list q1-namespace 10 20) 5 50)) 0)
+      (check "hidden - all same" (lambda () (count-after-curve (student-list q1-namespace 50 50 50) 0 50)) 3)
+      (check "hidden - empty list" (lambda () (count-after-curve (student-list q1-namespace) 10 50)) 0))
+    (begin
+      (unavailable-check "curved passing scores" 'count-after-curve)
+      (unavailable-check "no scores pass" 'count-after-curve)
+      (unavailable-check "hidden - all same" 'count-after-curve)
+      (unavailable-check "hidden - empty list" 'count-after-curve)))
+
+(displayln "Q2 - average-passing-score")
+(if average-passing-score
+    (begin
+      (check "all scores pass" (lambda () (average-passing-score (student-list q2-namespace 60 70 80) 50)) 70)
+      (check "only qualifying scores are averaged" (lambda () (average-passing-score (student-list q2-namespace 40 60 80 100) 70)) 90)
+      (check "hidden - exactly one passing score" (lambda () (average-passing-score (student-list q2-namespace 100) 50)) 100))
+    (begin
+      (unavailable-check "all scores pass" 'average-passing-score)
+      (unavailable-check "only qualifying scores are averaged" 'average-passing-score)
+      (unavailable-check "hidden - exactly one passing score" 'average-passing-score)))
+
+(displayln "Q3 - doubled-above-cutoff-reversed")
+(if doubled-above-cutoff-reversed
+    (begin
+      (check "filter, double, reverse" (lambda () (doubled-above-cutoff-reversed (student-list q3-namespace 10 25 5 40) 20)) '(80 50))
+      (check "no scores qualify" (lambda () (doubled-above-cutoff-reversed (student-list q3-namespace 10 20) 50)) '())
+      (check "hidden case"
+             (lambda () (doubled-above-cutoff-reversed (student-list q3-namespace 5 15 30) 10)) '(60 30)))
+    (begin
+      (unavailable-check "filter, double, reverse" 'doubled-above-cutoff-reversed)
+      (unavailable-check "no scores qualify" 'doubled-above-cutoff-reversed)
+      (unavailable-check "hidden case" 'doubled-above-cutoff-reversed)))
+
+(printf "\nRESULT: ~a passed, ~a failed.\n" pass-count fail-count)

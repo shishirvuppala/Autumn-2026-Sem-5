@@ -1,0 +1,79 @@
+#lang racket
+
+; CS355 Lab 1 - Batch A evaluator (TA use only)
+; Keep this file in the same folder as q1.scm, q2.scm, and q3.scm, then Run.
+; The student files should use #lang sicp. They do not need provide statements.
+
+(require racket/runtime-path)
+
+(define-runtime-path evaluator-directory ".")
+(define pass-count 0)
+(define fail-count 0)
+
+(define (student-procedure question filename procedure-name)
+  (define filepath (build-path evaluator-directory filename))
+  (cond
+    [(not (file-exists? filepath))
+     (printf "~a MARK: 0/1 - required file ~a was not found.\n" question filename)
+     #f]
+    [else
+     (with-handlers ([exn:fail?
+                      (lambda (error-value)
+                        (printf "~a MARK: 0/1 - could not load ~a (~a).\n"
+                                question filename (exn-message error-value))
+                        #f)])
+       (dynamic-require filepath #f)
+       (define student-namespace (module->namespace filepath))
+       (define answer
+         (parameterize ([current-namespace student-namespace])
+           (eval procedure-name)))
+       (if (procedure? answer)
+           answer
+           (begin
+             (printf "~a MARK: 0/1 - ~a does not define procedure ~a.\n"
+                     question filename procedure-name)
+             #f)))]))
+
+(define (check label actual-thunk expected)
+  (with-handlers ([exn:fail?
+                   (lambda (error-value)
+                     (set! fail-count (add1 fail-count))
+                     (printf "FAIL: ~a | evaluation error: ~a\n"
+                             label (exn-message error-value)))])
+    (define actual (actual-thunk))
+    (if (equal? actual expected)
+        (begin
+          (set! pass-count (add1 pass-count))
+          (printf "PASS: ~a\n" label))
+        (begin
+          (set! fail-count (add1 fail-count))
+          (printf "FAIL: ~a | expected ~a, got ~a\n" label expected actual)))))
+
+(define two-larger-squares (student-procedure "Q1" "q1.scm" 'two-larger-squares))
+(define sum-of-digits (student-procedure "Q2" "q2.scm" 'sum-of-digits))
+(define sum-terms (student-procedure "Q3" "q3.scm" 'sum-terms))
+
+; Q1 - two-larger-squares: varied ordering, ties, and negative values.
+(displayln "Q1 - two-larger-squares")
+(when two-larger-squares
+  (check "ascending inputs" (lambda () (two-larger-squares 1 2 3)) 13)
+  (check "first input largest" (lambda () (two-larger-squares 5 2 3)) 34)
+  (check "all equal" (lambda () (two-larger-squares 3 3 3)) 18))
+
+; Q2 - sum-of-digits: including zero and internal/trailing zeroes.
+(displayln "Q2 - sum-of-digits")
+(when sum-of-digits
+  (check "ordinary number" (lambda () (sum-of-digits 123)) 6)
+  (check "zero" (lambda () (sum-of-digits 0)) 0)
+  (check "one digit" (lambda () (sum-of-digits 7)) 7))
+
+; Q3 - sum-terms: identity, a changed term/step, and the empty range.
+(displayln "Q3 - sum-terms")
+(when sum-terms
+  (check "sum integers 1 through 5"
+         (lambda () (sum-terms (lambda (x) x) 1 (lambda (x) (+ x 1)) 5)) 15)
+  (check "sum squares 1 through 3"
+         (lambda () (sum-terms (lambda (x) (* x x)) 1 (lambda (x) (+ x 1)) 3)) 14))
+
+
+(printf "\nRESULT: ~a passed, ~a failed.\n" pass-count fail-count)
